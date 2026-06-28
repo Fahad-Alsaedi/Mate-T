@@ -1,0 +1,79 @@
+services:
+  # ── MT5 terminal (Wine) — works on Windows/Linux Docker, NOT on Apple Silicon Mac
+  mt5:
+    profiles: [live]
+    image: gmag11/metatrader5_vnc
+    platform: linux/amd64
+    container_name: mt5
+    shm_size: "2gb"
+    privileged: true
+    volumes:
+      - mt5_config:/config
+    ports:
+      - "3000:3000"
+      - "8001:8001"
+    environment:
+      CUSTOM_USER: ${MT5_VNC_USER:-trader}
+      PASSWORD: ${MT5_VNC_PASSWORD:-trader123}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8001' 2>/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 20
+      start_period: 600s
+
+  # ── Live analyzer + local MT5 container (same Docker network)
+  analyzer:
+    profiles: [live]
+    build: .
+    container_name: mate-analyzer
+    depends_on:
+      mt5:
+        condition: service_healthy
+    environment:
+      MT5_HOST: mt5
+      MT5_PORT: "8001"
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+    command: >
+      python mate.py
+      --symbol ${SYMBOL:-AUDCAD}
+      --timeframe ${TIMEFRAME:-M1}
+      --bars ${BARS:-100}
+    restart: "no"
+
+  # ── Live analyzer → MT5 on a remote Windows VPS (recommended for Mac + Docker)
+  analyzer-remote:
+    profiles: [remote]
+    build: .
+    environment:
+      MT5_HOST: ${MT5_REMOTE_HOST:-}
+      MT5_PORT: ${MT5_REMOTE_PORT:-8001}
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+    command: >
+      python mate.py
+      --symbol ${SYMBOL:-AUDCAD}
+      --timeframe ${TIMEFRAME:-M1}
+      --bars ${BARS:-100}
+    restart: "no"
+
+  # ── Offline test with sample candles (works on Mac Docker — use this by default)
+  analyzer-test:
+    profiles: [test]
+    build: .
+    environment:
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+    command: >
+      python mate.py --test
+      --symbol ${SYMBOL:-AUDCAD}
+      --timeframe ${TIMEFRAME:-M1}
+      --bars ${BARS:-100}
+
+volumes:
+  mt5_config:

@@ -1,0 +1,2 @@
+pandas
+mt5linux
